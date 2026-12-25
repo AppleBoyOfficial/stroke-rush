@@ -6,6 +6,7 @@ self.addEventListener("activate", e => {
   self.clients.claim();
 });
 self.addEventListener("fetch", e => {
+  if (e.request.url.includes("/boomtown/") || e.request.referrer.includes("/boomtown/")) return; // separate game, not cached here
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => {
     const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res;
   }).catch(() => caches.match("index.html"))));
