@@ -1,248 +1,187 @@
-// The five districts, built from 1-unit voxels. Each landmark is a group.
-// Grid: x 0..51 (left-right), z 0..39 (back-front), y up. Loosely modelled, not to scale.
-const GX = 52, GY = 44, GZ = 40;
+"use strict";
+// Turns town-data.js (real footprints, LiDAR roof heights, streets, shop positions) into voxels.
+// Tile numbers index the texture atlas drawn by atlas() below.
+const TILE = { plain: 0, brick: 1, clap: 2, stone: 3, stucco: 4, winT: 5, winB: 6, shop: 7, shingle: 8, slate: 9, leaf: 10, plank: 11, metal: 12, door: 13, timber: 14, gravel: 15, win: 16, ashlar: 17, stripe: 18, bark: 19 };
 
-const C = {
-  brick: 0xa8492f, brick2: 0xbf6240, brick3: 0x8c3b2c, cream: 0xf3e3b8, white: 0xf7f3e8, stone: 0xc9b896,
-  stone2: 0xa99d86, lime: 0xe6dcc3, slate: 0x4a5560, black: 0x22222a, iron: 0x2b2f33, glass: 0x8fd6e8,
-  lit: 0xffe08a, orange: 0xf58025, wood: 0x9a6a3c, plank: 0xb98a56, trunk: 0x6b4428, green: 0x3f8f45,
-  green2: 0x5bab4c, fall: 0xe0872b, fall2: 0xd4532a, red: 0xd2322d, blue: 0x2f6fb5, teal: 0x2b8f88,
-  yellow: 0xffc72e, grey: 0x9aa0a3, silver: 0xcfd6d9, copper: 0x6fb59b, pink: 0xf2a0a8,
-};
-
-function builder() {
-  const cells = new Map(), groups = [];
-  let g = -1;
-  const T = {
-    cells, groups,
-    // opts: name, line (shown when flattened), prop (not scored), long (no layer-collapse rule), car
-    group(name, opts = {}) { groups.push({ name, ...opts }); g = groups.length - 1; return g; },
-    set(x, y, z, c) {
-      if (x < 0 || y < 0 || z < 0 || x >= GX || y >= GY || z >= GZ) return;
-      cells.set(x + GX * (z + GZ * y), { x, y, z, c, g });
-    },
-    cut(x, y, z) { cells.delete(x + GX * (z + GZ * y)); },
-    box(x, y, z, w, h, d, c) {
-      for (let j = 0; j < h; j++) for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) T.set(x + i, y + j, z + k, c);
-    },
-    // Hollow building with floors, windows and a roof.
-    house(x, z, w, d, h, o) {
-      const { wall, trim = C.white, win = C.glass, roof = "flat", rc = C.slate, shop, base, tudor, y0 = 0 } = o;
-      for (let y = 0; y < h; y++) for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) {
-        const edgeX = i === 0 || i === w - 1, edgeZ = k === 0 || k === d - 1;
-        if (!edgeX && !edgeZ) { if (y % 4 === 3) T.set(x + i, y0 + y, z + k, C.plank); continue; }
-        const u = edgeZ ? i : k, len = edgeZ ? w : d, corner = edgeX && edgeZ, fy = y % 4;
-        let c = wall;
-        if (base && y < 1) c = base;
-        if (corner && o.quoin) c = trim;
-        if (tudor && y > 3 && (u % 3 === 0 || fy === 3)) c = C.black;
-        if (!corner && (fy === 1 || fy === 2) && u % 3 === 1 && u < len - 1) c = (i * 7 + k * 3 + y) % 5 === 0 ? C.lit : win;
-        if (y === h - 1) c = trim;
-        if (shop && k === d - 1 && y < 3 && !corner) c = y === 0 ? trim : i % 4 === 0 ? trim : C.glass;
-        if (k === d - 1 && !shop && y < 3 && Math.abs(i - (w - 1) / 2) < 1) c = o.door || C.black;
-        T.set(x + i, y0 + y, z + k, c);
-      }
-      if (shop) for (let i = 0; i < w; i++) T.set(x + i, y0 + 3, z + d, i % 2 ? C.white : shop);
-      const t = y0 + h;
-      if (roof === "flat") {
-        T.box(x, t - 1, z, w, 1, d, rc);
-        for (let i = 0; i < w; i++) { T.set(x + i, t, z, trim); T.set(x + i, t, z + d - 1, trim); }
-        for (let k = 0; k < d; k++) { T.set(x, t, z + k, trim); T.set(x + w - 1, t, z + k, trim); }
-      } else if (roof === "gable") {          // ridge runs left-right
-        for (let j = 0; ; j++) {
-          const a = z - 1 + j, b = z + d - j; if (a > b) break;
-          for (let i = 0; i < w; i++) for (let k = a; k <= b; k++) {
-            if (k <= a + 1 || k >= b - 1) T.set(x + i, t + j, k, rc);
-            else if (i === 0 || i === w - 1) T.set(x + i, t + j, k, wall);
-          }
-        }
-      } else if (roof === "front") {          // gable faces the viewer
-        for (let j = 0; ; j++) {
-          const a = x - 1 + j, b = x + w - j; if (a > b) break;
-          for (let k = 0; k < d; k++) for (let i = a; i <= b; i++) {
-            if (i <= a + 1 || i >= b - 1) T.set(i, t + j, z + k, rc);
-            else if (k === 0 || k === d - 1) T.set(i, t + j, z + k, tudor && (i + j) % 3 === 0 ? C.black : wall);
-          }
-        }
-      } else if (roof === "hip") {
-        for (let j = 0; ; j++) {
-          const a = x - 1 + j, b = x + w - j, e = z - 1 + j, f = z + d - j; if (a > b || e > f) break;
-          for (let k = e; k <= f; k++) for (let i = a; i <= b; i++)
-            if (i <= a + 1 || i >= b - 1 || k <= e + 1 || k >= f - 1) T.set(i, t + j, k, rc);
-        }
-      }
-    },
-    chimney(x, y, z, h) { T.box(x, y, z, 2, h, 1, C.brick3); T.box(x, y + h, z, 2, 1, 1, C.stone); },
-    tree(x, z, c = C.green, s = 0) {
-      T.group("Tree", { prop: true });
-      const h = 3 + s;
-      T.box(x, 0, z, 1, h + 1, 1, C.trunk);
-      for (let y = 0; y < 5; y++) for (let k = -2; k <= 2; k++) for (let i = -2; i <= 2; i++) {
-        const r = [1.6, 2.4, 2.4, 1.9, 1][y];
-        if (i * i + k * k <= r * r) T.set(x + i, h + y, z + k, (i * 3 + k * 5 + y * 7) % 4 ? c : lighten(c));
-      }
-    },
-    lamp(x, z) { T.group("Lamp", { prop: true }); T.box(x, 0, z, 1, 5, 1, C.iron); T.set(x, 5, z, C.lit); },
-    car(x, z, c) {
-      T.group("Car", { prop: true, car: true });
-      T.box(x, 0, z, 5, 1, 3, C.black); T.box(x, 1, z, 5, 1, 3, c); T.box(x + 1, 2, z, 3, 1, 3, C.glass); T.box(x + 1, 3, z, 3, 1, 3, c);
-    },
+function atlas(size = 64) {
+  const n = Object.keys(TILE).length, data = new Uint8Array(size * size * 4 * n), c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d", { willReadFrequently: true }); let seed = 7; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const box = (x, y, w, h, v) => { g.fillStyle = typeof v === "number" ? `rgb(${v},${v},${v})` : v; g.fillRect(x, y, w, h); };
+  const noise = (a, k = 700) => { for (let i = 0; i < k; i++) { g.fillStyle = r() < .5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a})`; g.fillRect(r() * size, r() * size, 2, 2); } };
+  const sash = (y0, h, sill) => { box(0, 0, 64, 64, 225); box(6, y0, 52, h, "#fbf8ee"); box(11, y0 ? y0 + 6 : 0, 42, h - (y0 || sill ? 6 : 0), "#3d5563"); g.fillStyle = "#6f8d9c"; g.beginPath(); g.moveTo(14, 64); g.lineTo(40, 0); g.lineTo(52, 0); g.lineTo(26, 64); g.fill(); box(30, 0, 4, 64, "#fbf8ee"); };
+  const P = {
+    plain() { box(0, 0, 64, 64, 246); noise(.03); },
+    brick() { box(0, 0, 64, 64, 205); for (let y = 0; y < 8; y++) for (let x = -1; x < 4; x++) box(x * 16 + (y % 2 ? 8 : 0) + 1, y * 8 + 1, 14, 6, 215 + r() * 40 | 0); noise(.05); },
+    clap() { box(0, 0, 64, 64, 250); for (let y = 0; y < 64; y += 13) { box(0, y, 64, 2, 170); box(0, y + 2, 64, 2, 225); } },
+    stone() { box(0, 0, 64, 64, 165); [[1, 1, 26, 17], [29, 1, 34, 12], [1, 20, 16, 20], [19, 20, 24, 14], [29, 15, 34, 4], [45, 20, 18, 22], [19, 36, 24, 12], [1, 42, 16, 21], [19, 50, 28, 13], [45, 44, 18, 5], [49, 50, 14, 13]].forEach(b => box(...b, 205 + r() * 50 | 0)); noise(.07); },
+    stucco() { box(0, 0, 64, 64, 244); noise(.045, 1500); },
+    winT() { sash(5, 59); }, winB() { sash(0, 58, 1); box(2, 54, 60, 7, "#fffdf5"); box(2, 61, 60, 3, 150); box(11, 0, 42, 4, "#fbf8ee"); },
+    win() { box(0, 0, 64, 64, 225); box(8, 5, 48, 52, "#fbf8ee"); box(13, 10, 38, 42, "#3d5563"); g.fillStyle = "#6f8d9c"; g.beginPath(); g.moveTo(16, 52); g.lineTo(34, 10); g.lineTo(46, 10); g.lineTo(28, 52); g.fill(); box(30, 10, 4, 42, "#fbf8ee"); box(13, 29, 38, 4, "#fbf8ee"); box(5, 57, 54, 5, "#fffdf5"); },
+    shop() { box(0, 0, 64, 64, "#2f434e"); const q = g.createLinearGradient(0, 0, 0, 64); q.addColorStop(0, "#ffdf9e"); q.addColorStop(1, "#c98f4f"); g.globalAlpha = .55; g.fillStyle = q; g.fillRect(3, 3, 58, 58); g.globalAlpha = 1; g.fillStyle = "rgba(255,255,255,.28)"; g.beginPath(); g.moveTo(8, 61); g.lineTo(38, 3); g.lineTo(52, 3); g.lineTo(22, 61); g.fill(); box(0, 0, 64, 3, 40); box(0, 0, 3, 64, 40); },
+    shingle() { box(0, 0, 64, 64, 190); for (let y = 0; y < 5; y++) for (let x = -1; x < 6; x++) box(x * 13 + (y % 2) * 6 + 1, y * 13, 12, 11, 205 + r() * 50 | 0); noise(.05); },
+    slate() { box(0, 0, 64, 64, 175); for (let y = 0; y < 4; y++) for (let x = -1; x < 8; x++) box(x * 9 + (y % 2) * 4 + 1, y * 16, 8, 15, 200 + r() * 55 | 0); },
+    leaf() { box(0, 0, 64, 64, 175); for (let i = 0; i < 150; i++) { const v = 165 + r() * 90 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(r() * 64, r() * 64, 6, 3.5, r() * 6, 0, 7); g.fill(); } },
+    plank() { box(0, 0, 64, 64, 235); for (let y = 0; y < 64; y += 16) box(0, y, 64, 2, 150); noise(.06); },
+    metal() { box(0, 0, 64, 64, 235); for (let x = 0; x < 64; x += 16) { box(x, 0, 2, 64, 160); box(x + 2, 0, 2, 64, 255); } },
+    door() { box(0, 0, 64, 64, 235); box(8, 4, 48, 60, 200); box(13, 10, 17, 22, 245); box(34, 10, 17, 22, 245); box(13, 38, 17, 22, 245); box(34, 38, 17, 22, 245); box(49, 34, 5, 5, "#ffd35c"); },
+    timber() { box(0, 0, 64, 64, "#fbf1d8"); g.strokeStyle = "#3a2a20"; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 64); g.lineTo(64, 0); g.stroke(); box(0, 0, 9, 64, "#3a2a20"); box(0, 0, 64, 7, "#3a2a20"); },
+    gravel() { box(0, 0, 64, 64, 215); noise(.11, 1400); },
+    ashlar() { box(0, 0, 64, 64, 195); box(1, 1, 62, 30, 246); box(1, 33, 30, 30, 238); box(33, 33, 30, 30, 250); noise(.03); },
+    stripe() { box(0, 0, 64, 64, 255); g.fillStyle = "#fff"; box(0, 0, 32, 64, 255); g.globalAlpha = .0; g.globalAlpha = 1; box(32, 0, 32, 64, 120); },
+    bark() { box(0, 0, 64, 64, 200); for (let i = 0; i < 26; i++) box(r() * 64, r() * 50, 3, 14, 140 + r() * 90 | 0); },
   };
-  return T;
-}
-function lighten(c) { const f = v => Math.min(255, Math.round(v * 1.18 + 8)); return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255); }
-
-// Ground painters receive p(x, z, w, d, colour) in grid units.
-const GRASS = "#7fb24a", ROAD = "#5b5f66", WALK = "#d9cdb4", BRICKWALK = "#c4785a", WATER = "#2b87a8";
-const grass = p => { p(0, 0, GX, GZ, GRASS); for (let i = 0; i < 260; i++) p((i * 37 % 520) / 10, (i * 91 % 400) / 10, .5, .5, i % 2 ? "#8cc055" : "#72a341"); };
-function road(p, z, d) {
-  p(0, z - 1, GX, d + 2, WALK); p(0, z, GX, d, ROAD);
-  for (let x = 1; x < GX; x += 4) p(x, z + d / 2 - .15, 2, .3, "#ffd34d");
+  Object.keys(TILE).forEach((k, i) => { g.globalAlpha = 1; P[k](); const d = g.getImageData(0, 0, size, size).data; for (let y = 0; y < size; y++) data.set(d.subarray(y * size * 4, (y + 1) * size * 4), (i * size + size - 1 - y) * size * 4); });
+  return { data, size, n };
 }
 
-const DISTRICTS = [
-  {
-    id: "nassau", name: "Nassau Street", budget: 1000,
-    blurb: "Shops, cinema, famous gate",
-    ground(p) { grass(p); p(0, 5, GX, 18, WALK); road(p, 23, 9); for (let i = 0; i < 6; i++) p(24.5, 23.4 + i * 1.5, 4, .8, "#fff"); p(22, 33, 8, 7, BRICKWALK); },
-    build(T) {
-      T.group("Lower Pyne", { line: "Tudor? More like two-door. Now no door." });
-      T.house(2, 9, 12, 11, 12, { wall: C.cream, trim: C.black, tudor: true, base: C.stone, roof: "front", rc: C.brick3, shop: C.orange });
-      T.group("Coffee House", { line: "That espresso shot was fatal." });
-      T.house(16, 10, 6, 10, 9, { wall: C.teal, shop: C.white, rc: C.slate });
-      T.group("Record Shop", { line: "A smash hit. Straight off the charts." });
-      T.house(22, 10, 6, 10, 12, { wall: C.brick2, shop: C.blue, rc: C.slate });
-      T.group("Garden Theatre", { line: "Roll credits." });
-      T.house(30, 8, 11, 12, 11, { wall: C.brick, trim: C.lime, rc: C.slate });
-      T.box(31, 4, 20, 9, 2, 3, C.white); T.box(31, 6, 20, 9, 1, 3, C.red);
-      for (let i = 0; i < 9; i += 2) T.set(31 + i, 3, 22, C.yellow);
-      T.box(31, 3, 20, 1, 1, 2, C.red); T.box(35, 7, 20, 1, 8, 1, C.red); T.box(34, 9, 20, 3, 5, 1, C.yellow);
-      T.group("Bookstore", { line: "Plot twist: no more shelves." });
-      T.house(43, 10, 8, 10, 8, { wall: C.stone, shop: C.green, roof: "gable", rc: C.slate });
-      T.group("FitzRandolph Gate", { line: "Legend says you never leave through it. You left through it." , long: true });
-      for (const x of [15, 20, 30, 35]) { const h = x === 20 || x === 30 ? 9 : 6; T.box(x, 0, 35, 2, h, 2, C.lime); T.box(x, h, 35, 2, 1, 2, C.white); if (h > 6) { T.box(x, h + 1, 35, 2, 1, 1, C.stone2); T.set(x, h + 2, 35, C.stone2); } }
-      for (let x = 17; x < 35; x++) if (![20, 21, 30, 31].includes(x)) { T.set(x, 0, 35, C.iron); const h = x > 21 && x < 30 ? 7 - Math.round(Math.abs(x - 25.5) / 2) + 1 : 4; for (let y = 1; y < h; y++) if (x % 2 || y === h - 1 || y === 2) T.set(x, y, 35, y === h - 1 ? C.yellow : C.iron); }
-      T.car(6, 24, C.red); T.car(33, 28, C.blue); T.car(44, 24, C.yellow);
-      T.tree(8, 36, C.fall); T.tree(43, 36, C.fall2); T.tree(4, 4, C.green, 1); T.tree(20, 5, C.green2, 1); T.tree(46, 4, C.fall, 1);
-      T.lamp(15, 21); T.lamp(29, 21); T.lamp(42, 21);
-    },
-  },
-  {
-    id: "palmer", name: "Palmer Square", budget: 1350,
-    blurb: "The inn, the big tree, a tiger",
-    ground(p) { p(0, 0, GX, GZ, BRICKWALK); for (let z = 0; z < GZ; z++) p(0, z, GX, .12, "#b0674b"); p(15, 18, 22, 16, ROAD); p(17, 20, 18, 12, WALK); p(18, 21, 16, 10, GRASS); },
-    build(T) {
-      T.group("Nassau Inn", { line: "Late checkout: denied." });
-      T.house(13, 4, 26, 9, 12, { wall: C.stone, trim: C.white, roof: "gable", rc: C.slate, quoin: true, base: C.stone2 });
-      T.house(20, 10, 12, 6, 12, { wall: C.brick2, trim: C.white, roof: "front", rc: C.slate, door: C.green });
-      T.box(21, 0, 16, 1, 4, 2, C.white); T.box(30, 0, 16, 1, 4, 2, C.white); T.box(21, 4, 16, 10, 1, 2, C.white);
-      T.chimney(15, 15, 8, 6); T.chimney(35, 15, 8, 6);
-      T.group("Sweater Shop", { line: "It unraveled." });
-      T.house(1, 14, 9, 9, 9, { wall: C.white, trim: C.lime, shop: C.blue, roof: "gable", rc: C.brick3 });
-      T.group("Ice Cream Parlor", { line: "Rocky road, literally." });
-      T.house(1, 26, 9, 9, 8, { wall: C.pink, shop: C.red, rc: C.white });
-      T.box(4, 8, 30, 3, 2, 3, C.plank); T.box(3, 10, 29, 5, 3, 5, C.pink); T.box(4, 13, 30, 3, 1, 3, C.white); T.set(5, 14, 31, C.red);
-      T.group("Post Office", { line: "Return to sender." });
-      T.house(42, 14, 9, 9, 8, { wall: C.brick, trim: C.white, roof: "hip", rc: C.slate, quoin: true });
-      T.group("Toy Shop", { line: "Batteries not included. Walls no longer included." });
-      T.house(42, 26, 9, 9, 10, { wall: C.yellow, trim: C.white, shop: C.teal, rc: C.slate });
-      T.group("The Big Tree", { line: "Timber!" });
-      T.box(26, 0, 25, 2, 20, 2, C.trunk);
-      for (let y = 3; y < 22; y++) { const r = (22 - y) / 19 * 5.2 * (y % 4 === 3 ? 1.15 : .9 - (y % 4) * .03) + .5; for (let k = -6; k <= 7; k++) for (let i = -6; i <= 7; i++) { const q = Math.hypot(i - .5, k - .5); if (q <= r && q > r - 2.4) T.set(26 + i, y, 25 + k, (i * 5 + k * 3 + y * 7) % 11 === 0 ? [C.yellow, C.red, C.orange][(y + i + 20) % 3] : C.green); } }
-      T.box(26, 22, 25, 2, 2, 2, C.yellow);
-      T.group("Bronze Tiger", { line: "Here, kitty kitty." });
-      T.box(30, 0, 36, 8, 2, 3, C.stone2);
-      for (const x of [31, 36]) { T.set(x, 2, 36, C.wood); T.set(x, 2, 38, C.wood); }
-      T.box(31, 3, 36, 6, 2, 3, C.wood); for (const x of [32, 34]) T.box(x, 3, 36, 1, 2, 3, C.black);
-      T.box(36, 5, 36, 2, 2, 3, C.wood); T.set(36, 7, 36, C.black); T.set(36, 7, 38, C.black); T.box(30, 5, 37, 1, 3, 1, C.wood); T.set(30, 4, 37, C.wood); T.set(30, 3, 37, C.wood);
-      T.car(18, 34, C.teal); T.tree(13, 37, C.fall); T.tree(47, 38, C.fall2); T.tree(5, 5, C.green2, 1); T.tree(46, 6, C.fall, 1);
-      T.lamp(12, 24); T.lamp(39, 24); T.lamp(25, 37);
-    },
-  },
-  {
-    id: "monument", name: "Monument Park", budget: 1100,
-    blurb: "Battle Monument and Morven",
-    ground(p) { grass(p); road(p, 32, 6); p(23, 14, 6, 18, WALK); p(18, 12, 16, 12, WALK); p(8, 20, 3, 12, "#dcc79a"); p(41, 22, 4, 10, WALK); },
-    build(T) {
-      T.group("Battle Monument", { line: "Washington crossed the Delaware for this?" });
-      T.box(20, 0, 14, 12, 1, 9, C.stone); T.box(21, 1, 15, 10, 1, 7, C.lime);
-      T.box(22, 2, 16, 8, 17, 5, C.lime); T.box(23, 19, 16, 6, 3, 5, C.lime); T.box(24, 22, 17, 4, 2, 3, C.white);
-      for (let y = 3; y < 13; y++) for (let x = 23; x < 29; x++) if ((x * 5 + y * 3) % 7 < 4) T.set(x, y, 21, C.stone);
-      T.box(25, 12, 21, 2, 4, 1, C.white); T.set(25, 16, 21, C.stone2); T.box(23, 19, 21, 6, 1, 1, C.stone);
-      T.group("Morven", { line: "Five governors lived here. Zero can now." });
-      T.house(3, 9, 12, 9, 9, { wall: C.cream, trim: C.white, roof: "gable", rc: C.slate, door: C.green });
-      T.house(0, 11, 3, 6, 5, { wall: C.cream, roof: "gable", rc: C.slate }); T.house(15, 11, 3, 6, 5, { wall: C.cream, roof: "gable", rc: C.slate });
-      for (const x of [4, 7, 10, 13]) T.box(x, 0, 19, 1, 4, 1, C.white); T.box(3, 4, 18, 12, 1, 2, C.white);
-      T.chimney(4, 11, 13, 6); T.chimney(12, 11, 13, 6);
-      T.group("Monument Hall", { line: "Meeting adjourned." });
-      T.house(35, 8, 16, 11, 9, { wall: C.brick, trim: C.white, roof: "hip", rc: C.slate, quoin: true, base: C.stone });
-      for (const x of [39, 42, 44, 47]) T.box(x, 0, 21, 1, 7, 1, C.white); T.box(38, 7, 19, 11, 1, 3, C.white); for (let j = 0; j < 4; j++) T.box(39 + j, 8 + j, 19, 9 - j * 2, 1, 3, C.white);
-      T.box(41, 14, 12, 4, 4, 4, C.white); T.box(42, 18, 13, 2, 3, 2, C.copper); T.box(42, 21, 13, 1, 2, 1, C.yellow);
-      T.group("Farmers Market", { line: "Extremely locally sourced splinters." });
-      [[3, C.red], [9, C.orange], [15, C.teal]].forEach(([x, c]) => { for (const [i, k] of [[0, 0], [4, 0], [0, 3], [4, 3]]) T.box(x + i, 0, 26 + k, 1, 4, 1, C.wood); T.box(x, 1, 29, 5, 1, 1, C.plank); for (let i = 0; i < 5; i++) T.box(x + i, 4, 25, 1, 1, 6, i % 2 ? C.white : c); T.box(x + 1, 5, 26, 3, 1, 4, c); });
-      T.car(12, 33, C.white); T.car(34, 35, C.red);
-      T.tree(33, 27, C.fall); T.tree(48, 28, C.fall2); T.tree(38, 4, C.fall, 1); T.tree(26, 5, C.green2, 2); T.tree(10, 4, C.fall2, 1); T.tree(20, 9, C.fall);
-      T.lamp(22, 29); T.lamp(30, 29);
-    },
-  },
-  {
-    id: "dinky", name: "Dinky Station", budget: 1050,
-    blurb: "A tiny train, plus hoagies",
-    ground(p) { grass(p); p(0, 14, GX, 10, WALK); p(0, 24, GX, 7, "#8d8274"); for (let x = 0; x < GX; x += 2) p(x + .4, 24.6, .9, 5.6, "#6a4a30"); p(0, 25.5, GX, .4, "#d5dadd"); p(0, 29, GX, .4, "#d5dadd"); p(0, 34, GX, 6, ROAD); for (let x = 1; x < GX; x += 4) p(x, 36.8, 2, .3, "#ffd34d"); },
-    build(T) {
-      T.group("The Dinky", { line: "This service is delayed. Indefinitely.", long: true });
-      for (const x of [3, 22]) {
-        T.box(x, 0, 26, 18, 1, 3, C.black); T.box(x, 1, 25, 18, 1, 5, C.silver);
-        for (let i = 0; i < 18; i++) for (let y = 2; y < 6; y++) for (const z of [25, 29]) T.set(x + i, y, z, y === 2 ? C.orange : y === 5 ? C.silver : i % 6 === 2 ? C.blue : i % 3 ? C.glass : C.silver);
-        for (const i of [0, 17]) T.box(x + i, 2, 25, 1, 4, 5, C.silver);
-        T.box(x + (x > 9 ? 17 : 0), 3, 26, 1, 2, 3, C.glass); T.box(x, 6, 25, 18, 1, 5, C.grey); T.box(x + 5, 7, 26, 6, 1, 3, C.slate);
+const WALLS = {   // wall colours, tile, trim
+  brick: [[0xa14b35, 0x9a4632, 0xad5a40, 0x8f3f2e], TILE.brick, 0xf3ecd9], dark: [[0x7a4a38, 0x6d4033], TILE.brick, 0xd9cdb4], paint: [[0xeee8da, 0xdcd9cf, 0xc9d2d0], TILE.brick, 0xffffff],
+  clap: [[0xf4efe0, 0xe9d9a6, 0xbfcdd2, 0xc9c3a5, 0xd9b8a0], TILE.clap, 0xffffff], stucco: [[0xe8d9b8, 0xdccbb0, 0xf0e6d0], TILE.stucco, 0xf8f2e4], stone: [[0xbba98a, 0xb09d80], TILE.stone, 0xf5efdf],
+  lime: [[0xe3d8bf, 0xd8cdb4], TILE.ashlar, 0xf3ead6], cream: [[0xf0dfb0], TILE.brick, 0xffffff], tudor: [[0xb9a383], TILE.stone, 0x3a2a20], conc: [[0xc9c5bc, 0xb8b8b4], TILE.stucco, 0xe6e2d8], steel: [[0x57534f], TILE.metal, 0x3b3937],
+};
+const AWN = [0x2f5d50, 0x8e2f2b, 0x274b73, 0x30302f, 0xc7772e, 0x5b3a63], LEAVES = [0x5f8f3a, 0x74a043, 0xc98a2b, 0xd06a2a, 0xb8482a, 0xd9ab3a, 0x4f7f3c], CARS = [0xd8dadb, 0x30343a, 0x9aa1a6, 0xb3312c, 0x2f5f94, 0xf2f2ee, 0x5b6b5a];
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), bit = (a, i) => a[i >> 3] >> (7 - (i & 7)) & 1;
+
+function buildDistrict(d) {
+  const { nx, nz, s } = d, H = bytes(d.h), ID = bytes(d.b), shop = bytes(d.shop), water = d.wmask ? bytes(d.wmask) : null, NY = Math.min(70, Math.ceil(30 / s) + 8);
+  const map = new Map(), groups = [], F = Math.max(2, Math.round(3.2 / s)), key = (x, y, z) => x + nx * (z + nz * y);
+  const hash = (a, b = 0, c = 0) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+  let g = -1;
+  const group = (name, o = {}) => { groups.push({ name, ...o }); g = groups.length - 1; };
+  const set = (x, y, z, c, t = 0) => { x = Math.round(x); y = Math.round(y); z = Math.round(z); if (x >= 0 && y >= 0 && z >= 0 && x < nx && y < NY && z < nz) map.set(key(x, y, z), [x, y, z, c, t, g]); };
+  const solid = (x, y, z, w, h, e, c, t) => { for (let j = 0; j < h; j++) for (let k = 0; k < e; k++) for (let i = 0; i < w; i++) set(x + i, y + j, z + k, c, t); };
+  const id = (x, z) => x < 0 || z < 0 || x >= nx || z >= nz ? -1 : ID[x + nx * z], hh = (x, z) => H[x + nx * z];
+  const DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]], signCells = new Set(), p = s < .9 ? 3 : 2;
+  for (const [, x, z, f, L] of d.signs) for (let i = -(L >> 1); i < L - (L >> 1); i++) signCells.add(f % 2 ? x + nx * (z + i) : x + i + nx * z);
+
+  d.bl.forEach((b, bi) => {
+    const [cols, tile, trim] = WALLS[b.st], wall = cols[Math.floor(hash(bi, b.n) * cols.length)], awn = AWN[Math.floor(hash(bi, 5) * AWN.length)];
+    group(b.name || "Building", { line: b.line, anon: !b.name, prop: !!b.prop, bld: true });
+    const roofT = b.flat ? TILE.gravel : b.roof === "slate" ? TILE.slate : TILE.shingle, roofC = b.st === "steel" ? 0x46423f : b.flat ? [0xb9b4aa, 0x8f8d89, 0xcfcac0][bi % 3] : b.roof === "slate" ? 0x67717b : [0x5d5a58, 0x6b5648, 0x59636b][bi % 3];
+    const dark = b.st === "tudor";
+    for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+      if (id(x, z) !== bi + 1) continue;
+      const h = hh(x, z); let open = [], party = false, low = h, edge = false;
+      DIR.forEach(([a, c], f) => { const q = id(x + a, z + c); if (q === -1) { open.push(f); edge = true; } else if (!q) open.push(f); else if (q !== bi + 1) { if (hh(x + a, z + c) < h) open.push(f); party = true; } else low = Math.min(low, hh(x + a, z + c)); });
+      const f = open[0], u = f === undefined ? 0 : f % 2 ? z : x, corner = open.length > 1, sh = !b.noshop && !edge && shop[(x + nx * z) >> 3] >> (7 - ((x + nx * z) & 7)) & 1, sign = signCells.has(x + nx * z), seg = Math.floor(u / 7);
+      for (let y = 0; y < h; y++) {
+        const fy = y % F, top = y === h - 1;
+        if (open.length || party) {
+          let c = wall, t = tile;
+          if (!open.length) { set(x, y, z, 0xa98f7c, TILE.brick); if (top) set(x, y, z, roofC, roofT); continue; }
+          if (sh && y < F) {
+            if (y === 0) { c = dark ? 0x9a8768 : trim; t = TILE.plain; } else if (y === F - 1) { c = sign ? 0x24272b : [awn, trim, 0x2b2f33][seg % 3 < 0 ? 0 : seg % 3]; t = TILE.plain; }
+            else if (u % 7 === 3) { c = awn; t = TILE.door; } else if (corner || u % 7 === 0) { c = trim; t = TILE.plain; } else { c = 0xffffff; t = TILE.shop; }
+            if (y === 0 && u % 7 === 3) { c = awn; t = TILE.door; }
+          } else if (b.st === "steel") { c = y < 1 ? 0xb9b4aa : 0x9fc0cc; t = y < 1 ? TILE.stucco : u % 3 ? TILE.shop : TILE.metal; if (y >= h - 2) { c = wall; t = TILE.metal; } }
+          else {
+            if (top && b.flat) { c = trim; t = TILE.plain; }
+            else if (top) { c = roofC; t = roofT; }
+            else if (corner && (b.st === "brick" || b.st === "stone") && y % 2) { c = trim; t = TILE.plain; }
+            else if (y > 0 && y < h - 1 && !corner && u % p === 1) {
+              if (F >= 4) { if (fy === 1) t = TILE.winB; else if (fy === 2 && y < h - 2 + (b.flat ? 1 : 0)) t = TILE.winT; } else if (fy === 1) t = TILE.win;
+              if (y === h - 2 && t === TILE.winB && F >= 4) t = TILE.win;
+              if (t >= TILE.winT && t <= TILE.winB || t === TILE.win) c = hash(x, y, z) < .0 ? c : lighten(wall, .35);
+            }
+            if (dark && y >= F && t === tile && !top) { c = 0xffffff; t = fy === 0 || u % p === 0 ? TILE.timber : TILE.stucco; if (t === TILE.stucco) c = 0xf4e6c4; }
+            if (b.noshop && y < Math.min(2, F - 1) && !corner && u % 17 === 8) { c = 0x2f4a3c; t = TILE.door; }
+          }
+          set(x, y, z, c, t);
+        } else if (top) set(x, y, z, roofC, roofT);
+        else if (y >= low - 1) set(x, y, z, b.flat ? wall : roofC, b.flat ? tile : roofT);
+        else if (fy === F - 1 && y < h - 2 && (F * 7 + x + (z % 6 === 0 ? 1 : 0) * 99) % 3 === 0) set(x, y, z, 0xb98a56, TILE.plank);
+        else if (fy === F - 1 && y < h - 2 && z % 6 === 0) set(x, y, z, 0xa97b4a, TILE.plank);
       }
-      T.box(21, 1, 26, 1, 3, 3, C.black);
-      T.group("Station", { line: "Mind the gap. It's all gap." });
-      T.house(3, 9, 14, 9, 6, { wall: C.slate, trim: C.stone, rc: C.black, win: C.lit });
-      T.box(2, 7, 8, 18, 1, 14, C.white); for (const [x, z] of [[18, 9], [18, 20], [3, 20], [10, 20]]) T.box(x, 0, z, 1, 7, 1, C.stone);
-      T.group("Hoagie Shop", { line: "Extra everything, coming right up." });
-      T.house(22, 9, 10, 9, 6, { wall: C.brick2, trim: C.cream, shop: C.red, roof: "hip", rc: C.brick3 });
-      T.box(25, 7, 18, 4, 2, 1, C.yellow); T.box(25, 4, 18, 4, 3, 1, C.red);
-      T.group("McCarter Theatre", { line: "Brought the house down." });
-      T.house(35, 5, 16, 13, 12, { wall: C.stone, trim: C.lime, roof: "gable", rc: C.slate, quoin: true });
-      T.house(37, 16, 5, 4, 12, { wall: C.brick2, trim: C.lime, roof: "front", rc: C.slate, door: C.wood });
-      T.house(44, 16, 5, 4, 12, { wall: C.brick2, trim: C.lime, roof: "front", rc: C.slate, door: C.wood });
-      T.group("Bike Racks", { line: "Wheely gone." });
-      for (let i = 0; i < 6; i++) { T.box(4 + i * 3, 0, 32, 1, 3, 1, C.teal); T.box(4 + i * 3, 2, 32, 3, 1, 1, i % 2 ? C.red : C.blue); }
-      T.car(30, 35, C.orange); T.car(8, 35, C.white); T.car(43, 35, C.teal);
-      T.tree(5, 4, C.fall, 1); T.tree(20, 4, C.fall2, 1); T.tree(30, 5, C.green2, 1); T.tree(36, 32, C.fall); T.tree(48, 32, C.fall2);
-      T.lamp(20, 22); T.lamp(33, 22);
-    },
-  },
-  {
-    id: "lake", name: "Lake Carnegie", budget: 1500,
-    blurb: "Bridge, boathouse, rowing shells",
-    water: (x, z) => z > 5 && z < 27 && x > 5 && x < 46,
-    ground(p) { grass(p); p(5, 5, 42, 23, "#d8c48a"); p(6, 6, 40, 21, WATER); for (let i = 0; i < 90; i++) p(6.5 + i * 73 % 370 / 10, 6.5 + i * 47 % 200 / 10, 2, .22, "#5db4cc"); p(0, 12, 6, 7, ROAD); p(46, 12, 6, 7, ROAD); p(20, 27, 4, 13, "#dcc79a"); },
-    build(T) {
-      T.group("Stone Arch Bridge", { line: "Bridge out. Way out.", long: true });
-      for (let x = 0; x < GX; x++) for (let z = 12; z < 19; z++) {
-        const u = ((x - 4) % 11 + 11) % 11, inArch = x >= 4 && x < 48, top = inArch && u > 1 ? Math.sqrt(Math.max(0, 22 - (u - 6) ** 2)) + 3 : 0;
-        for (let y = 0; y < 9; y++) if (y >= top && (z === 12 || z === 18 || y > 7 || (u < 2) || y < top + 1)) T.set(x, y, z, y === 8 ? C.slate : (x + y * 2 + z) % 5 === 0 ? C.stone2 : top && y < top + 1 ? C.lime : C.stone);
-        if (z === 12 || z === 18) { T.set(x, 9, z, C.stone); if (x % 11 === 4) T.box(x, 10, z, 1, 2, 1, C.lime); }
-      }
-      T.group("Boathouse", { line: "Way enough! That's rowing for stop." });
-      T.house(27, 29, 17, 9, 8, { wall: C.brick, trim: C.white, roof: "gable", rc: C.slate, quoin: true, base: C.stone });
-      for (const x of [29, 34, 39]) T.box(x, 0, 29, 3, 3, 1, C.white);
-      T.house(33, 34, 5, 5, 8, { wall: C.white, trim: C.orange, roof: "front", rc: C.slate, door: C.orange });
-      T.group("Dock", { line: "Docked. Then undocked.", long: true });
-      T.box(28, 0, 22, 14, 1, 6, C.plank);
-      T.group("Racing Shells", { line: "Oars, meet everywhere." , long: true });
-      [[9, 23, C.yellow], [9, 9, C.orange], [28, 8, C.white]].forEach(([x, z, c]) => { T.box(x, 0, z, 16, 1, 1, c); for (let i = 3; i < 14; i += 3) { T.set(x + i, 1, z, C.black); T.box(x + i, 0, z + (i % 2 ? 1 : -2), 1, 1, 2, C.red); } });
-      T.group("Finish Tower", { line: "Photo finish." });
-      for (const [i, k] of [[0, 0], [4, 0], [0, 4], [4, 4]]) T.box(10 + i, 0, 30 + k, 1, 9, 1, C.wood);
-      T.box(10, 4, 30, 5, 1, 5, C.plank); T.house(10, 30, 5, 5, 5, { wall: C.white, trim: C.orange, y0: 9, roof: "hip", rc: C.orange });
-      T.car(21, 14, C.red);
-      // Lift the car onto the bridge deck.
-      for (const [k, v] of [...T.cells]) if (v.g === T.groups.length - 1) { T.cells.delete(k); }
-      T.box(21, 9, 14, 5, 1, 3, C.black); T.box(21, 10, 14, 5, 1, 3, C.red); T.box(22, 11, 14, 3, 1, 3, C.glass);
-      T.tree(3, 6, C.fall, 1); T.tree(3, 24, C.fall2, 1); T.tree(5, 34, C.fall); T.tree(48, 7, C.fall2, 1); T.tree(48, 25, C.fall, 1); T.tree(48, 35, C.green2); T.tree(14, 3, C.fall2); T.tree(26, 2, C.green2); T.tree(38, 3, C.fall);
-    },
-  },
-];
+      if (b.flat && open.length && !b.prop) { set(x, h, z, trim, TILE.plain); }
+      if (sh && open.length && !sign && !corner && F > 2 && seg % 3 === 0 && f !== undefined) { const [a, c] = DIR[f]; if (!id(x + a, z + c)) set(x + a, F - 1, z + c, awn, TILE.stripe); }
+      if (b.flat && !open.length && !party && b.n > 90 && hash(x >> 2, z >> 2, bi) < .05) { set(x, h, z, 0xb8bdbf, TILE.metal); if (hash(x >> 2, z >> 2, 3) < .5) set(x, h + 1, z, 0xa7adb0, TILE.metal); }
+      if (!b.flat && !open.length && b.n > 60 && hash(x >> 1, z >> 1, bi + 9) < .012) solid(x, h, z, 1, Math.ceil(2 / s), 1, 0x8f4534, TILE.brick);
+    }
+  });
+
+  const free = (x, z, r) => { for (let k = -r; k <= r; k++) for (let i = -r; i <= r; i++) if (id(Math.round(x + i), Math.round(z + k)) !== 0) return false; return true; };
+  const at = d.at, m = v => Math.max(1, Math.round(v / s));
+  if (at.gate) {
+    group("FitzRandolph Gate", { line: "Legend says you graduate if you walk back out. You blew right through it.", long: true }); const [x, z] = at.gate.map(Math.round);
+    for (const [i, h] of [[-11, 4], [-5, 7], [4, 7], [10, 4]]) { solid(x + i, 0, z, 2, h, 2, 0xe6dcc3, TILE.ashlar); solid(x + i, h, z, 2, 1, 2, 0xf6efdf); if (h > 5) { set(x + i, h + 1, z, 0xb7a988, TILE.stone); set(x + i + 1, h + 1, z, 0xb7a988, TILE.stone); set(x + i, h + 2, z, 0xb7a988); } }
+    for (let i = -9; i < 10; i++) if (![-5, -4, 4, 5].includes(i)) { const mid = i > -5 && i < 4, h = mid ? 6 - Math.round(Math.abs(i + .5) / 2) : 3; set(x + i, 0, z, 0x23262a); for (let y = 1; y < h; y++) if (i % 2 || y === h - 1 || y === 2) set(x + i, y, z, y === h - 1 && mid ? 0xc9a24a : 0x23262a, TILE.metal); }
+  }
+  if (at.monument) {
+    group("Battle Monument", { line: "Washington crossed the Delaware for this?" }); const [x, z] = at.monument.map(Math.round), L = 0xe9dfc8;
+    solid(x - 7, 0, z - 4, 14, 1, 9, 0xcfc3a8, TILE.ashlar); solid(x - 5, 1, z - 3, 10, 1, 7, L, TILE.ashlar); solid(x - 4, 2, z - 2, 8, 9, 5, L, TILE.ashlar); solid(x - 3, 11, z - 2, 6, 2, 5, L, TILE.ashlar); solid(x - 2, 13, z - 1, 4, 1, 3, 0xf7f0e0, TILE.ashlar);
+    for (let y = 2; y < 8; y++) for (let i = -3; i < 3; i++) if ((i * 5 + y * 3 + 40) % 7 < 4) set(x + i, y, z + 3, 0xd2c5a6, TILE.stone);
+    solid(x - 1, 6, z + 3, 2, 3, 1, 0xfaf4e6); set(x - 1, 9, z + 3, 0xd8ccb0);
+  }
+  if (at.tiger) { group("Palmer Square Tiger", { line: "Here, kitty kitty." }); const [x, z] = at.tiger.map(Math.round); solid(x - 2, 0, z, 5, 1, 2, 0xa99f8c, TILE.stone); solid(x - 2, 1, z, 4, 1, 2, 0x8a5a2f); solid(x - 1, 1, z, 1, 1, 2, 0x5b3a20); set(x + 2, 2, z, 0x8a5a2f); set(x + 2, 1, z, 0x8a5a2f); set(x + 2, 2, z + 1, 0x8a5a2f); set(x + 1, 2, z, 0x5b3a20); }
+  if (d.id === "lake") {
+    group("Washington Road Bridge", { line: "Bridge out. Way out.", long: true }); const z0 = 11, W = 7, top = 5, a = 18, e = 98;
+    for (let x = 5; x < nx - 1; x++) for (let k = 0; k < W; k++) {
+      const z = z0 + k, over = x >= a && x < e, ramp = x < a ? Math.max(0, top - Math.ceil((a - x) / 3)) : x >= e ? Math.max(0, top - Math.ceil((x - e + 1) / 3)) : top; if (ramp < 1) continue;
+      const u = (x - a) % 16, cut = over && u > 1 && u < 15 ? Math.min(top - 1, Math.round(4.2 * Math.sqrt(1 - ((u - 8) / 6.6) ** 2) || 0)) : 0, side = k === 0 || k === W - 1;
+      for (let y = cut; y < ramp; y++) if (side || y === ramp - 1 || u < 2 || y === cut) set(x, y, z, y === ramp - 1 && !side ? 0x6a6d72 : (hash(x, y, z) < .3 ? 0xa39579 : 0xbfb193), y === ramp - 1 && !side ? TILE.gravel : TILE.stone);
+      if (side) set(x, ramp, z, 0xd6cab0, TILE.ashlar);
+    }
+    group("Racing shells", { line: "Oars, meet everywhere.", long: true });
+    for (const [x, z, c] of [[44, 52, 0xf5f0df], [60, 66, 0xf58025], [40, 84, 0xf5f0df], [70, 92, 0x26282c]]) { solid(x, 0, z, 11, 1, 1, c); for (let i = 1; i < 10; i++) { set(x + i, 1, z, 0x3a3f45); if (i < 9) solid(x + i, 0, i % 2 ? z + 1 : z - 3, 1, 1, 3, 0xe9a35f); } }
+    group("Boathouse docks", { line: "Docked. Then undocked.", long: true });
+    for (let z = 92; z < 112; z++) for (let x = 25; x < 40; x++) if (water && bit(water, x + nx * z) && !bit(water, x - 4 + nx * z)) set(x, 0, z, 0xb8a27e, TILE.plank);
+  }
+  if (d.rails.length) {
+    group("The Dinky", { line: "This service is delayed. Indefinitely.", long: true }); const r = d.rails.flat(), x = Math.round(r[0][0]) - 1, z0 = Math.min(nz - 28, Math.round(Math.min(...r.map(q => q[1]))) + 2);
+    for (let k = 0; k < 26; k++) for (let i = 0; i < 3; i++) for (let y = 0; y < 5; y++) { const side = i !== 1 || k === 0 || k === 25; if (!side && y !== 1 && y !== 4) continue; const w = y === 2 || y === 3; set(x + i, y, z0 + k, y === 0 ? 0x2c2e31 : y === 4 ? 0xa9afb2 : w && k % 7 !== 3 ? 0xffffff : y === 1 && k % 2 ? 0xcfd4d6 : 0xd9dddf, w && k % 7 !== 3 && y === 3 ? TILE.win : TILE.metal); if (y === 1 && side) set(x + i, y, z0 + k, k % 9 < 1 ? 0xf58025 : k % 9 < 2 ? 0x2f5f94 : 0xd3d8da, TILE.metal); }
+  }
+
+  // Parked cars and lamps beside streets that run along the grid.
+  const main = d.lines.filter(l => !l[0] && !l[2] && l[1] > 5 / s); let n = 0;
+  for (const l of main) for (let i = 1; i < l[3].length; i++) {
+    const [x1, z1] = l[3][i - 1], [x2, z2] = l[3][i], len = Math.hypot(x2 - x1, z2 - z1), ax = (x2 - x1) / len, az = (z2 - z1) / len, ow = l[1] / 2;
+    for (let q = m(4); q < len - m(4); q += m(6.4)) for (const sd of [-1, 1]) {
+      const cx = x1 + ax * q - az * sd * (ow - m(1.4)), cz = z1 + az * q + ax * sd * (ow - m(1.4)); n++;
+      if (Math.abs(ax) < .97 && Math.abs(az) < .97 || d.id === "lake" || cx < 3 || cz < 3 || cx > nx - 4 || cz > nz - 4) continue;
+      if (n % 5 === 0) { const lx = x1 + ax * q - az * sd * (ow + 1.4), lz = z1 + az * q + ax * sd * (ow + 1.4); if (free(lx, lz, 1)) { group("Lamp", { prop: true }); solid(lx, 0, lz, 1, m(3.6), 1, 0x2a2d30, TILE.metal); set(lx, m(3.6), lz, 0xfff0c0); } }
+      if (hash(n, 3) < .42 || !free(cx, cz, 1)) continue;
+      const X = Math.abs(ax) > .9, Lc = m(4.6), W = m(1.8), c = CARS[Math.floor(hash(n, 8) * CARS.length)], put = (a, y, b, c, t) => X ? set(cx - Lc / 2 + a, y, cz - W / 2 + b, c, t) : set(cx - W / 2 + b, y, cz - Lc / 2 + a, c, t);
+      group("Car", { prop: true, car: true }); for (let a = 0; a < Lc; a++) for (let b = 0; b < W; b++) { put(a, 0, b, (a === 1 || a === Lc - 2) ? 0x1d1e20 : c, 0); if (a > 0 && a < Lc - 1) put(a, 1, b, a === 1 || a === Lc - 2 ? 0x54707e : c, a === 1 || a === Lc - 2 ? 0 : TILE.plain); }
+    }
+  }
+  d.trees.forEach(([x, z, h, r], i) => {
+    if (id(x, z) || map.has(key(x, 0, z))) return; group("Tree", { prop: true }); const c = LEAVES[Math.floor(hash(x, z) * LEAVES.length)], ry = Math.max(1.5, Math.min(h * .36, r * 1.25)), cy = h - ry, R = Math.ceil(r);
+    solid(x, 0, z, 1, Math.max(1, Math.round(cy)), 1, 0x6b5340, TILE.bark);
+    for (let y = Math.floor(cy - ry); y <= h; y++) for (let k = -R; k <= R; k++) for (let e = -R; e <= R; e++) {
+      const q = Math.hypot(e / r, k / r, (y - cy) / ry) + hash(x + e, y, z + k) * .28; if (q > 1.05 || q < .55 && (e || k) && (k || y !== Math.round(cy)) || y < 1) continue;
+      if (!map.has(key(x + e, y, z + k)) && id(x + e, z + k) >= 0) set(x + e, y, z + k, lighten(c, (hash(e, y, k + i) - .45) * .3), TILE.leaf);
+    }
+  });
+
+  // Drop anything not connected to the ground.
+  const seen = new Set(), queue = []; for (const [k, v] of map) if (v[1] === 0) { seen.add(k); queue.push(k); }
+  while (queue.length) { const k = queue.pop(), [x, y, z] = map.get(k); for (const [q, ok] of [[k - 1, x], [k + 1, x < nx - 1], [k - nx, z], [k + nx, z < nz - 1], [k - nx * nz, y], [k + nx * nz, y < NY - 1]]) if (ok && !seen.has(q) && map.has(q)) { seen.add(q); queue.push(q); } }
+  const V = []; for (const [k, v] of map) if (seen.has(k)) V.push(v);
+  return { V, groups, NY, F, isWater: water ? (x, z) => bit(water, x + nx * z) : null };
+}
+function lighten(c, a) { const f = v => Math.max(0, Math.min(255, Math.round(a > 0 ? v + (255 - v) * a : v * (1 + a)))); return (f(c >> 16) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255); }
+
+// Streets, sidewalks, lawns and water, drawn at S pixels per voxel.
+function paintGround(g, d, S) {
+  const { nx, nz, s } = d, town = !["monument", "lake", "dinky"].includes(d.id), path = (l, w, c, dash = []) => { g.strokeStyle = c; g.lineWidth = w * S; g.setLineDash(dash.map(v => v * S)); g.beginPath(); l.forEach(([x, z], i) => g[i ? "lineTo" : "moveTo"](x * S, z * S)); g.stroke(); };
+  g.lineJoin = "round"; g.lineCap = "butt"; g.fillStyle = town ? "#b9ad9a" : "#7da352"; g.fillRect(0, 0, nx * S, nz * S);
+  const speck = (n, cs, r) => { for (let i = 0; i < n; i++) { g.fillStyle = cs[i % cs.length]; g.fillRect((i * 7919 % 9973) / 9973 * nx * S, (i * 6101 % 9967) / 9967 * nz * S, r * S, r * S); } };
+  const lawn = (x, z, w, e) => { g.fillStyle = "#7da352"; g.beginPath(); g.roundRect(x * S, z * S, w * S, e * S, 2 * S); g.fill(); };
+  if (town) { g.fillStyle = "#a39885"; g.globalAlpha = .35; for (let x = 0; x < nx; x += 2) g.fillRect(x * S, 0, 1, nz * S); for (let z = 0; z < nz; z += 2) g.fillRect(0, z * S, nx * S, 1); g.globalAlpha = 1; } else speck(2600, ["#89b05d", "#6f9548", "#94b866"], .7);
+  if (d.id === "nassau") { g.fillStyle = "#7da352"; g.fillRect(0, 101 * S, nx * S, nz * S); }
+  if (d.id === "garden") lawn(-3, 100, nx + 6, 20);
+  if (d.id === "palmer") { lawn(37, 41, 39, 35); lawn(60, 93, 12, 38); }
+  d.trees.forEach(([x, z, , r]) => { if (town) { g.fillStyle = "#6f7f4a"; g.beginPath(); g.arc((x + .5) * S, (z + .5) * S, 1.1 * S, 0, 7); g.fill(); } else { g.fillStyle = "rgba(200,120,40,.16)"; g.beginPath(); g.arc((x + .5) * S, (z + .5) * S, r * S, 0, 7); g.fill(); } });
+  for (const p of d.water) { g.beginPath(); p.forEach(([x, z], i) => g[i ? "lineTo" : "moveTo"](x * S, z * S)); g.closePath(); g.fillStyle = "#3d7f95"; g.fill(); g.strokeStyle = "#8f8a62"; g.lineWidth = S; g.setLineDash([]); g.stroke(); g.save(); g.clip(); speck(900, ["#4c91a7", "#5da3b7", "#357388"], .5); for (let i = 0; i < 260; i++) { g.fillStyle = "rgba(190,226,232,.35)"; g.fillRect(i * 7919 % 997 / 997 * nx * S, i * 6101 % 991 / 991 * nz * S, 4 * S, .22 * S); } g.restore(); }
+  const cars = d.lines.filter(l => !l[0]);
+  for (const l of cars) path(l[3], l[1] + (l[2] ? .5 : 5 / s), l[2] ? "#a7a096" : "#cfc6b5");
+  for (const l of d.lines) if (l[0] && !l[4]) path(l[3], Math.max(1.4, l[1]), "#cfc4ae");
+  for (const l of cars) path(l[3], l[1] + .5, "#e4ddcf");
+  for (const l of cars) path(l[3], l[1], l[2] ? "#77777a" : "#55585d");
+  for (const l of cars) if (!l[2] && l[1] > 8 / s) { path(l[3].map(([x, z]) => [x, z - .22]), .16, "#e8bf3e"); path(l[3].map(([x, z]) => [x, z + .22]), .16, "#e8bf3e"); }
+  for (const l of d.lines) if (l[4]) path(l[3], 3 / s, "#eeeae0", [.55, .55]);
+  for (const r of d.rails) { path(r, 3.4 / s, "#8b8175"); path(r, 2.5 / s, "#5e4837", [.4, .6]); path(r.map(([x, z]) => [x - .8, z]), .2, "#d7dadc"); path(r.map(([x, z]) => [x + .8, z]), .2, "#d7dadc"); }
+  const done = new Set(); g.setLineDash([]); g.textAlign = "center"; g.textBaseline = "middle";
+  for (const l of [...cars].sort((a, b) => len(b[3]) - len(a[3]))) { const nm = l[5]; if (!nm || done.has(nm) || len(l[3]) < 16) continue; done.add(nm); const a = l[3][0], b = l[3][l[3].length - 1]; let t = Math.atan2(b[1] - a[1], b[0] - a[0]); if (t > Math.PI / 2 + .1 || t <= -Math.PI / 2 + .1) t += Math.PI; const m = l[3][l[3].length >> 1], mid = l[3].length > 2 ? m : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; g.save(); g.translate(mid[0] * S, mid[1] * S); g.rotate(t); g.translate(0, l[1] * .25 * S); g.fillStyle = "rgba(255,255,255,.8)"; g.font = `700 ${Math.min(2.6, l[1] * .33) * S}px "Barlow Semi Condensed",Arial Narrow,sans-serif`; g.fillText(nm.replace("Street", "St").replace("Road", "Rd"), 0, 0); g.restore(); }
+  function len(p) { return Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]); }
+}

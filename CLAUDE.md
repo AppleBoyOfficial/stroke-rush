@@ -29,10 +29,12 @@ https://appleboyofficial.github.io/stroke-rush/ (deploys from `main`, root folde
 
 ## Boomtown Princeton (`boomtown/`)
 Separate 3D demolition game sharing this repo, served at `/stroke-rush/boomtown/`. No build step.
-- `index.html` UI and styles, `game.js` engine, `town.js` the five districts as voxel builders, `three.min.js` three.js r160 (last line with a UMD build).
+- `index.html` UI and styles, `game.js` engine, `town-data.js` generated data for the seven districts, `town.js` turns it into textured voxels (materials, shopfronts, trees, cars, landmarks, ground), `three.min.js` three.js r160 (last line with a UMD build).
 - Voxel states: standing, flying, at rest, gone. `support()` drops anything cut off from the ground and topples landmarks whose storey is under 36% intact (`long: true` opts out).
-- Tuning: `ARMS` in `game.js` (cost, radius, push), `budget` per district in `town.js`, star thresholds in `STARS`.
-- Keep it cartoonish: toy-model town, no people, no realistic explosive details.
+- Tuning: `ARMS` in `game.js` (cost, radius, push), `budget` per district in `tools/build_town.py`. Weapon sizes scale by `K` (voxels per 1.5 m), since each district has its own voxel size, star thresholds in `STARS`.
+- `town-data.js` comes from `tools/`: `fetch_overture.py` (footprints, streets, places from Overture Maps), `fetch_lidar.py` (USGS 2015 roof heights), then `build_town.py <district>` and `build_town.py join <out>`. Real: layout, footprints, roof heights, addresses, business names and positions. Guessed: most wall materials, window patterns, sign styling, parked cars. Fix a building's look in the `D` table.
+- Keep the OpenStreetMap/Overture credit on the menu (licence requirement).
+- Keep it cartoonish: scale-model town, no people, no realistic explosive details.
 - `sw.js` deliberately ignores this folder. `window.__BT` is the headless test hook.
 
 ## Owner

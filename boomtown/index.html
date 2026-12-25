@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Boomtown Princeton</title>
-<meta name="claude:search" content="A 3D demolition game set in a toy-model Princeton, New Jersey. Pick one of five districts, such as Nassau Street, Palmer Square or Lake Carnegie, choose from seven cartoon explosives and knock the block buildings down on a budget to earn stars. Bright postcard look in turquoise and orange, with voxel buildings that crumble and collapse. A physics sandbox and destruction game.">
+<meta name="claude:search" content="A 3D demolition game set in a scale-model Princeton, New Jersey, built from map and aerial survey data. Pick one of seven districts, such as Nassau Street, Palmer Square or the camera shop corner, choose from seven cartoon explosives and knock the block buildings down on a budget to earn stars. Bright postcard look in turquoise and orange, with voxel buildings that crumble and collapse. A physics sandbox and destruction game.">
 <meta name="theme-color" content="#1c9c94">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Boomtown">
@@ -27,7 +27,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-of
 .sq svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #stat{flex:1;background:var(--paper);border-radius:12px;padding:6px 12px 9px;box-shadow:0 3px 0 #0004}
 #stat div:first-child{display:flex;justify-content:space-between;gap:8px;align-items:baseline;white-space:nowrap}
-#stat .num{font-size:18px}
+#sName{overflow:hidden;text-overflow:ellipsis}#stat .num{font-size:18px}
 #bar{position:relative;height:10px;border-radius:5px;background:#dccfae;margin-top:4px}
 #fill{height:100%;width:0;border-radius:5px;background:var(--or)}
 #bar i{position:absolute;top:-2px;width:3px;height:14px;background:var(--ink);border-radius:2px}
@@ -54,13 +54,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-of
 #menu h1{font-size:clamp(42px,12.5vw,84px);text-shadow:0 5px 0 var(--ink)}
 #menu header p{margin:14px auto 0;max-width:30em;background:var(--ink);border-radius:10px;padding:7px 14px;font-size:17px}
 #list{background:var(--paper);border-radius:20px;padding:8px;width:min(560px,100%);box-shadow:0 6px 0 #0004}
-#list button{display:flex;width:100%;gap:10px;align-items:center;justify-content:space-between;text-align:left;background:none;padding:5px 12px;border-radius:12px;min-height:50px}
+#list button{display:flex;width:100%;gap:10px;align-items:center;justify-content:space-between;text-align:left;background:none;padding:2px 12px;border-radius:12px;min-height:46px}
 #list button:hover,#list button:focus-visible{background:#f9d9ab}
 #list strong{display:block;font-size:19px;line-height:1.15}
 #list small{font-size:15px;font-weight:500}
 .stars{display:flex;gap:2px;flex:none}.stars svg{width:22px;height:22px;fill:#dccfae}.stars .y{fill:var(--or)}
 #list label{display:flex;gap:10px;align-items:center;min-height:48px;padding:4px 12px;border-top:2px solid #e8dbb9;margin-top:4px}
 #list input{width:22px;height:22px;accent-color:var(--or)}
+#src{margin:-8px 0 0;font-size:13px;font-weight:500;text-align:center;color:#fff;max-width:36em;text-shadow:0 1px 2px #0006}#src a{color:inherit}
 #end{align-content:center;background:#1d1a1788}
 #end>div{background:var(--paper);border-radius:20px;padding:24px;text-align:center;width:min(400px,100%)}
 #end .num{font-size:64px}#end h2{font-size:26px}
@@ -89,9 +90,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-of
 <div class="sheet" id="menu">
   <header><h1>Boomtown<br>Princeton</h1><p>Seven explosives. Nobody home.</p></header>
   <div id="list"></div>
+  <p id="src">Streets and buildings © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> and Overture Maps. Roof heights from USGS LiDAR, 2015.</p>
 </div>
 <div class="sheet" id="end" hidden><div><h2 id="eT"></h2><div class="num" id="eP"></div><div class="stars" id="eS"></div><p id="eM"></p><nav><button class="go" id="eN"></button><button class="go" id="eA">Try again</button></nav></div></div>
 <script src="three.min.js"></script>
+<script src="town-data.js"></script>
 <script src="town.js"></script>
 <script src="game.js"></script>
 </body>
